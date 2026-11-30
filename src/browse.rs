@@ -41,6 +41,7 @@ impl YtMusic {
             artists.push(ArtistRef {
                 name: text,
                 id: None,
+                channel: false,
             });
         }
         let track_count = header
@@ -143,6 +144,22 @@ impl YtMusic {
             let label = carousel
                 .run_text(&["header", "musicCarouselShelfBasicHeaderRenderer", "title"])
                 .unwrap_or_default();
+            if label == "Videos" {
+                // Music videos play like songs here, so they follow the ranked songs.
+                for video in carousel
+                    .items(&["contents"])
+                    .iter()
+                    .filter_map(parse::two_row_video)
+                {
+                    if !top_tracks
+                        .iter()
+                        .any(|track| track.video_id == video.video_id)
+                    {
+                        top_tracks.push(video);
+                    }
+                }
+                continue;
+            }
             let bucket = match label.as_str() {
                 "Albums" => &mut albums,
                 "Singles" | "Singles & EPs" | "Singles and EPs" => &mut singles,
@@ -157,6 +174,7 @@ impl YtMusic {
         let own = ArtistRef {
             name: name.clone(),
             id: Some(browse_id.to_string()),
+            channel: false,
         };
         credit(&mut albums, &own);
         credit(&mut singles, &own);
@@ -189,6 +207,7 @@ impl YtMusic {
                 .and_then(|header| header.run_text(&["title"]))
                 .unwrap_or_default(),
             id: Some(channel_id.to_string()),
+            channel: false,
         };
         let mut albums = Vec::new();
         let mut pages = 0;

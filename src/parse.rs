@@ -8,6 +8,7 @@ pub const EXPLICIT_BADGE: &str = "MUSIC_EXPLICIT_BADGE";
 const GREY_OUT: &str = "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT";
 const ALBUM_PAGE: &str = "MUSIC_PAGE_TYPE_ALBUM";
 const PLAYLIST_PAGE: &str = "MUSIC_PAGE_TYPE_PLAYLIST";
+const CHANNEL_PAGE: &str = "MUSIC_PAGE_TYPE_USER_CHANNEL";
 
 pub fn thumbnails(node: &Value) -> Vec<Thumbnail> {
     let mut found = Vec::new();
@@ -45,6 +46,7 @@ pub fn artist_runs(runs: &[Value]) -> Vec<ArtistRef> {
                 Some(id) if id.starts_with("UC") => Some(ArtistRef {
                     name,
                     id: Some(id.to_string()),
+                    channel: page_type(run) == Some(CHANNEL_PAGE),
                 }),
                 _ => None,
             }
@@ -75,6 +77,7 @@ fn plain_artist_runs(runs: &[Value]) -> Vec<ArtistRef> {
         artists.push(ArtistRef {
             name: text.to_string(),
             id: run_browse_id(run).map(str::to_string),
+            channel: page_type(run) == Some(CHANNEL_PAGE),
         });
     }
     artists
@@ -243,6 +246,43 @@ fn panel_kind(renderer: &Value) -> TrackKind {
         Some("MUSIC_VIDEO_TYPE_ATV") | None => TrackKind::Song,
         Some(_) => TrackKind::Video,
     }
+}
+
+/// A video card from the artist page "Videos" carousel. Cards without a watch endpoint are
+/// skipped, and the view count rides along in the subtitle after the credited artists.
+pub fn two_row_video(item: &Value) -> Option<Track> {
+    let renderer = item.at(&["musicTwoRowItemRenderer"]).unwrap_or(item);
+    let video_id = renderer
+        .str_at(&["navigationEndpoint", "watchEndpoint", "videoId"])?
+        .to_string();
+    let title = renderer.run_text(&["title"])?;
+    let unavailable = renderer.str_at(&["musicItemRendererDisplayPolicy"]) == Some(GREY_OUT);
+    let runs = renderer.runs(&["subtitle"]);
+    let is_views = |text: &str| text.ends_with(" views") || text.ends_with(" view");
+    let views = runs
+        .iter()
+        .filter_map(|run| run.str_at(&["text"]))
+        .find(|text| is_views(text))
+        .map(str::to_string);
+    let credited: Vec<Value> = runs
+        .iter()
+        .filter(|run| !run.str_at(&["text"]).is_some_and(is_views))
+        .cloned()
+        .collect();
+    Some(Track {
+        video_id: Some(video_id),
+        title,
+        artists: subtitle_artists(&credited),
+        album: None,
+        duration: None,
+        thumbnails: thumbnails(renderer),
+        explicit: explicit(renderer),
+        available: !unavailable,
+        kind: TrackKind::Video,
+        set_video_id: None,
+        liked: None,
+        views,
+    })
 }
 
 pub fn two_row_album(item: &Value) -> Option<Album> {
@@ -480,6 +520,7 @@ fn subtitle_artists(runs: &[Value]) -> Vec<ArtistRef> {
         .map(|text| ArtistRef {
             name: text.to_string(),
             id: None,
+            channel: false,
         })
         .collect()
 }

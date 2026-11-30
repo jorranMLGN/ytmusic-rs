@@ -18,9 +18,9 @@ pub mod stream;
 pub mod util;
 pub mod web;
 
-pub use client::YtMusic;
+pub use client::{NetworkBlocked, YtMusic};
 pub use context::Client;
 pub use models::*;
 pub use player::{SignInRequired, is_music_video};
 pub use potoken::Minter;
-pub use stream::AudioStream;
+pub use stream::{AudioStream, Locator};
